@@ -15,11 +15,54 @@ import gc
 import os
 import sys
 from heapq import heappop, heappush
+from math import gcd
 
 SHIFT = 15  # N <= 25,000 < 2^15
 MASK = (1 << SHIFT) - 1
 INF = 1 << 62  # > 25,000 * 10^12
 FEW_SOURCES = 8
+DIAL_MAX = 255  # use buckets when max weight / gcd <= this
+
+
+def dial(n, adj, groups, qt, out, nb, g) -> str:
+    """Dijkstra with a bucket queue; edge weights here are integers in [0, nb)."""
+    for s, idxs in groups.items():
+        dist = [INF] * n
+        is_t = bytearray(n)
+        remaining = 0
+        for i in idxs:
+            t = qt[i]
+            if not is_t[t]:
+                is_t[t] = 1
+                remaining += 1
+        buckets = [[] for _ in range(nb)]
+        dist[s] = 0
+        buckets[0].append(s)
+        pending = 1
+        d = 0
+        while pending:
+            b = buckets[d % nb]
+            while b:  # weight-0 edges append to this same bucket
+                u = b.pop()
+                pending -= 1
+                if dist[u] != d:
+                    continue
+                if is_t[u]:
+                    remaining -= 1
+                    if not remaining:
+                        pending = 0
+                        break
+                for v, w in adj[u]:
+                    nd = d + w
+                    if nd < dist[v]:
+                        dist[v] = nd
+                        buckets[nd % nb].append(v)
+                        pending += 1
+            d += 1
+        for i in idxs:
+            d = dist[qt[i]]
+            out[i] = d * g if d != INF else -1
+    return "\n".join(map(str, out)) + "\n"
 
 
 def solve(data: bytes) -> str:
@@ -45,6 +88,17 @@ def solve(data: bytes) -> str:
             g.append(i)
 
     out = [0] * q
+    if len(groups) <= FEW_SOURCES and m:
+        ws = vals[5:e_end:3]
+        g = gcd(*ws) or 1
+        top = max(ws) // g
+        if top <= DIAL_MAX:
+            # Small (scaled) weights, e.g. many ties or all-equal weights:
+            # Dial's bucket queue, a circular array of top + 1 buckets.
+            if g > 1:
+                adj = [[(v, w // g) for v, w in a] for a in adj]
+            return dial(n, adj, groups, qt, out, top + 1, g)
+
     if len(groups) <= FEW_SOURCES:
         # Few sources: a fresh dist list per source is cheaper than tracking
         # what to reset.

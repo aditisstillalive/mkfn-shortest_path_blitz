@@ -106,6 +106,17 @@ def main():
         E += rand_graph(r, n, 27162 - len(E), 0, 10**12)
         src = r.sample(range(n), 3)
         Q = [(r.choice(src), r.randrange(n)) for _ in range(10000)]
+    elif kind in ("eq", "zero", "tiny"):  # Dial path: gcd scaling, all-zero, loops/parallels
+        n = 3000
+        if kind == "eq":
+            E = [(u, v, 10**12) for u, v, _ in rand_graph(r, n, 7000, 0, 0)]
+        elif kind == "zero":
+            E = rand_graph(r, n, 5000, 0, 0)
+        else:
+            E = rand_graph(r, n, 7000, 0, 3) + [(x, x, r.randint(0, 3)) for x in range(0, n, 7)]
+            E += [(u, v, r.randint(0, 3)) for u, v, _ in E[:2000]]
+        src = r.sample(range(n), 4)
+        Q = [(r.choice(src), r.randrange(n)) for _ in range(3000)] + [(s, s) for s in src]
     elif kind == "max":  # worst plausible: full bounds, many sources, whole reach each
         n = 25000
         E = rand_graph(r, n, 60000, 0, 10**12)
