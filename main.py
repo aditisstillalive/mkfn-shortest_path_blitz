@@ -11,6 +11,7 @@ packed as (dist << 15) | node so heapq compares plain ints, early stop once
 every target of that source is settled, and a dist reset that touches only
 the nodes the search reached.
 """
+import gc
 import os
 import sys
 from heapq import heappop, heappush
@@ -18,6 +19,7 @@ from heapq import heappop, heappush
 SHIFT = 15  # N <= 25,000 < 2^15
 MASK = (1 << SHIFT) - 1
 INF = 1 << 62  # > 25,000 * 10^12
+FEW_SOURCES = 8
 
 
 def solve(data: bytes) -> str:
@@ -25,22 +27,12 @@ def solve(data: bytes) -> str:
     n, m, q = vals[0], vals[1], vals[2]
     e_end = 3 + 3 * m
 
-    # Adjacency, keeping only the lightest of parallel edges; self-loops never help.
-    best: dict[int, int] = {}
-    get = best.get
-    us = vals[3:e_end:3]
-    vs = vals[4:e_end:3]
-    ws = vals[5:e_end:3]
-    for u, v, w in zip(us, vs, ws):
-        if u != v:
-            k = u * n + v
-            o = get(k)
-            if o is None or w < o:
-                best[k] = w
+    # Adjacency lists of (v, w).  Parallel edges and self-loops are kept: the
+    # strict `nd < dist[v]` test makes them harmless, and deduplicating them
+    # cost more than it ever saved.
     adj: list[list] = [[] for _ in range(n)]
-    for k, w in best.items():
-        u, v = divmod(k, n)
-        adj[u].append((v, w))
+    for u, p in zip(vals[3:e_end:3], zip(vals[4:e_end:3], vals[5:e_end:3])):
+        adj[u].append(p)
 
     qs = vals[e_end:e_end + 2 * q:2]
     qt = vals[e_end + 1:e_end + 2 * q:2]
@@ -53,6 +45,42 @@ def solve(data: bytes) -> str:
             g.append(i)
 
     out = [0] * q
+    if len(groups) <= FEW_SOURCES:
+        # Few sources: a fresh dist list per source is cheaper than tracking
+        # what to reset.
+        for s, idxs in groups.items():
+            dist = [INF] * n
+            is_t = bytearray(n)
+            remaining = 0
+            for i in idxs:
+                t = qt[i]
+                if not is_t[t]:
+                    is_t[t] = 1
+                    remaining += 1
+            dist[s] = 0
+            h = [s]
+            while h:
+                k = heappop(h)
+                d = k >> SHIFT
+                u = k & MASK
+                if d != dist[u]:
+                    continue
+                if is_t[u]:
+                    remaining -= 1
+                    if not remaining:
+                        break
+                for v, w in adj[u]:
+                    nd = d + w
+                    if nd < dist[v]:
+                        dist[v] = nd
+                        heappush(h, (nd << SHIFT) | v)
+            for i in idxs:
+                d = dist[qt[i]]
+                out[i] = d if d != INF else -1
+        return "\n".join(map(str, out)) + "\n"
+
+    # Many sources (usually each in a small component): reuse one dist list
+    # and reset only the nodes each search reached.
     dist = [INF] * n
     stamp = [-1] * n  # stamp[t] == sid  <=> t is a pending target of source sid
     for sid, (s, idxs) in enumerate(groups.items()):
@@ -95,6 +123,7 @@ def solve(data: bytes) -> str:
 
 
 def main() -> None:
+    gc.disable()  # only acyclic lists/tuples are built; collection passes are pure cost
     if len(sys.argv) == 3:
         src, dst = sys.argv[1], sys.argv[2]
     else:
