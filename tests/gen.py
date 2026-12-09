@@ -117,6 +117,19 @@ def main():
             E += [(u, v, r.randint(0, 3)) for u, v, _ in E[:2000]]
         src = r.sample(range(n), 4)
         Q = [(r.choice(src), r.randrange(n)) for _ in range(3000)] + [(s, s) for s in src]
+    elif kind == "dialworst":  # Dial's worst case: long path, sparse distances, top = 255
+        n = 25000
+        E = [(i, i + 1, r.choice((1, 255))) for i in range(n - 1)]
+        Q = [(s, n - 1 - k) for s in range(8) for k in range(10)]
+    elif kind == "dialmix":  # Dial hand-off to the heap mid-search, with stale bucket entries
+        n = 25000
+        E = [(i, i + 1, r.randint(100, 255)) for i in range(n - 1)]
+        for _ in range(15000):  # local hops keep distances long and leave stale entries
+            u = r.randrange(n - 40)
+            E.append((u, u + r.randint(1, 40), r.randint(0, 255)))
+            E.append((u + r.randint(1, 40), u, r.randint(0, 255)))
+        src = r.sample(range(n), 5)
+        Q = [(r.choice(src), r.randrange(n)) for _ in range(4000)]
     elif kind == "max":  # worst plausible: full bounds, many sources, whole reach each
         n = 25000
         E = rand_graph(r, n, 60000, 0, 10**12)

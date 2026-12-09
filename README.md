@@ -16,10 +16,18 @@ A make.fun code entry: exact shortest-path answers for Q queries on a sparse dir
 
 `main.py` runs one Dijkstra per distinct source:
 - heapq with lazy deletion, using heap keys packed as `(dist << 15) | node`;
-- only the lightest of each set of parallel edges is kept, and self-loops are dropped;
+- all edges are kept, parallel edges and self-loops included: the strict `nd < dist[v]` test makes them harmless, and deduplicating them cost more than it saved;
 - each search stops once all of that source's targets are settled;
-- between sources, only the nodes a search reached are reset.
+- with at most 8 sources, each search gets a fresh distance list. With more sources, one list is reused: only the nodes a search reached are reset, or the whole list is refilled when a search reached more than a third of the nodes.
+- when there are at most 8 sources and the largest weight divided by the weights' gcd is at most 255, Dial's bucket queue replaces the heap. If a search passes more than N empty buckets, the distances are sparse: its unsettled nodes move to the heap, and later sources use the heap from the start.
+
+Q = 0 writes an empty file. With no arguments, every `/input/*.in` is answered to `/output/<id>.out`.
 
 Local run: `python3 main.py <in-file> <out-file>`.
+
+## Tests
+
+- `tests/check.sh [seed]` cross-checks against `tests/brute.py` on generated cases shaped like the hidden tests, plus Dial edge and worst cases.
+- `tests/bench.py` reports CPU time per case. `tests/ab.py A.py B.py` compares two versions with their runs interleaved.
 
 MIT licensed.

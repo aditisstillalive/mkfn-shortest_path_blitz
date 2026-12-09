@@ -14,7 +14,7 @@ the nodes the search reached.
 import gc
 import os
 import sys
-from heapq import heappop, heappush
+from heapq import heapify, heappop, heappush
 from math import gcd
 
 SHIFT = 15  # N <= 25,000 < 2^15
@@ -24,45 +24,95 @@ FEW_SOURCES = 8
 DIAL_MAX = 255  # use buckets when max weight / gcd <= this
 
 
+def answers(out: list) -> str:
+    return "\n".join(map(str, out)) + "\n" if out else ""
+
+
+def targets_of(n, idxs, qt):
+    """Fresh per-source target marks and the count of distinct targets."""
+    is_t = bytearray(n)
+    remaining = 0
+    for i in idxs:
+        t = qt[i]
+        if not is_t[t]:
+            is_t[t] = 1
+            remaining += 1
+    return is_t, remaining
+
+
+def heap_run(adj, dist, is_t, remaining, h) -> None:
+    """Dijkstra from heap h of packed keys until every target is settled or
+    the reach is exhausted.  Nodes settled before h was built must not be in h."""
+    while h:
+        k = heappop(h)
+        d = k >> SHIFT
+        u = k & MASK
+        if d != dist[u]:
+            continue
+        if is_t[u]:
+            remaining -= 1
+            if not remaining:
+                return
+        for v, w in adj[u]:
+            nd = d + w
+            if nd < dist[v]:
+                dist[v] = nd
+                heappush(h, (nd << SHIFT) | v)
+
+
 def dial(n, adj, groups, qt, out, nb, g) -> str:
-    """Dijkstra with a bucket queue; edge weights here are integers in [0, nb)."""
+    """Dijkstra with a bucket queue; edge weights here are integers in [0, nb).
+
+    Buckets win when distances are dense (many ties).  When they are sparse
+    (e.g. a long path of weight-255 edges) the walk over empty buckets would
+    cost up to N * nb steps, so after N empty buckets the search hands its
+    unsettled nodes to the heap, and later sources start on the heap."""
+    use_heap = False
     for s, idxs in groups.items():
         dist = [INF] * n
-        is_t = bytearray(n)
-        remaining = 0
-        for i in idxs:
-            t = qt[i]
-            if not is_t[t]:
-                is_t[t] = 1
-                remaining += 1
-        buckets = [[] for _ in range(nb)]
+        is_t, remaining = targets_of(n, idxs, qt)
         dist[s] = 0
-        buckets[0].append(s)
-        pending = 1
-        d = 0
-        while pending:
-            b = buckets[d % nb]
-            while b:  # weight-0 edges append to this same bucket
-                u = b.pop()
-                pending -= 1
-                if dist[u] != d:
-                    continue
-                if is_t[u]:
-                    remaining -= 1
-                    if not remaining:
-                        pending = 0
+        if use_heap:
+            heap_run(adj, dist, is_t, remaining, [s])
+        else:
+            buckets = [[] for _ in range(nb)]
+            buckets[0].append(s)
+            pending = 1
+            d = 0
+            idle = 0
+            while pending:
+                b = buckets[d % nb]
+                if b:
+                    while b:  # weight-0 edges append to this same bucket
+                        u = b.pop()
+                        pending -= 1
+                        if dist[u] != d:
+                            continue
+                        if is_t[u]:
+                            remaining -= 1
+                            if not remaining:
+                                pending = 0
+                                break
+                        for v, w in adj[u]:
+                            nd = d + w
+                            if nd < dist[v]:
+                                dist[v] = nd
+                                buckets[nd % nb].append(v)
+                                pending += 1
+                else:
+                    idle += 1
+                    if idle > n:
+                        # Every node with dist <= d is settled; hand over the rest.
+                        h = list({(dist[v] << SHIFT) | v for bk in buckets for v in bk if dist[v] > d})
+                        heapify(h)
+                        heap_run(adj, dist, is_t, remaining, h)
+                        use_heap = True
                         break
-                for v, w in adj[u]:
-                    nd = d + w
-                    if nd < dist[v]:
-                        dist[v] = nd
-                        buckets[nd % nb].append(v)
-                        pending += 1
-            d += 1
+                d += 1
         for i in idxs:
             d = dist[qt[i]]
             out[i] = d * g if d != INF else -1
-    return "\n".join(map(str, out)) + "\n"
+    return answers(out)
 
 
 def solve(data: bytes) -> str:
@@ -104,38 +154,18 @@ def solve(data: bytes) -> str:
         # what to reset.
         for s, idxs in groups.items():
             dist = [INF] * n
-            is_t = bytearray(n)
-            remaining = 0
-            for i in idxs:
-                t = qt[i]
-                if not is_t[t]:
-                    is_t[t] = 1
-                    remaining += 1
+            is_t, remaining = targets_of(n, idxs, qt)
             dist[s] = 0
-            h = [s]
-            while h:
-                k = heappop(h)
-                d = k >> SHIFT
-                u = k & MASK
-                if d != dist[u]:
-                    continue
-                if is_t[u]:
-                    remaining -= 1
-                    if not remaining:
-                        break
-                for v, w in adj[u]:
-                    nd = d + w
-                    if nd < dist[v]:
-                        dist[v] = nd
-                        heappush(h, (nd << SHIFT) | v)
+            heap_run(adj, dist, is_t, remaining, [s])
             for i in idxs:
                 d = dist[qt[i]]
                 out[i] = d if d != INF else -1
-        return "\n".join(map(str, out)) + "\n"
+        return answers(out)
 
     # Many sources (usually each in a small component): reuse one dist list
     # and reset only the nodes each search reached.
     dist = [INF] * n
+    full_reset = n // 3
     stamp = [-1] * n  # stamp[t] == sid  <=> t is a pending target of source sid
     for sid, (s, idxs) in enumerate(groups.items()):
         remaining = 0
@@ -169,26 +199,29 @@ def solve(data: bytes) -> str:
             d = dist[qt[i]]
             out[i] = d if d != INF else -1
         # Targets never settled (unreachable) keep a stale stamp; sid is unique so harmless.
-        for u in settled:
-            dist[u] = INF
-        for k in h:
-            dist[k & MASK] = INF
-    return "\n".join(map(str, out)) + "\n"
+        if len(settled) > full_reset:
+            dist = [INF] * n  # a big reach: one C-level fill beats the loops below
+        else:
+            for u in settled:
+                dist[u] = INF
+            for k in h:
+                dist[k & MASK] = INF
+    return answers(out)
 
 
 def main() -> None:
     gc.disable()  # only acyclic lists/tuples are built; collection passes are pure cost
     if len(sys.argv) == 3:
-        src, dst = sys.argv[1], sys.argv[2]
-    else:
-        name = next(f for f in os.listdir("/input") if f.endswith(".in"))
-        src = "/input/" + name
-        dst = "/output/" + name[:-3] + ".out"
-    with open(src, "rb") as f:
-        data = f.read()
-    res = solve(data)
-    with open(dst, "w") as f:
-        f.write(res)
+        jobs = [(sys.argv[1], sys.argv[2])]
+    else:  # the grader mounts one case, but answer every *.in present
+        jobs = [("/input/" + f, "/output/" + f[:-3] + ".out")
+                for f in sorted(os.listdir("/input")) if f.endswith(".in")]
+    for src, dst in jobs:
+        with open(src, "rb") as f:
+            data = f.read()
+        res = solve(data)
+        with open(dst, "w") as f:
+            f.write(res)
 
 
 if __name__ == "__main__":

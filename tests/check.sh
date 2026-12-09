@@ -7,7 +7,7 @@ SEED=${1:-1}
 PY=${2:-python3.13}
 mkdir -p bench
 fail=0
-for k in small empty sparse chain fan repeat ties grid many mixed eq zero tiny max; do
+for k in small empty sparse chain fan repeat ties grid many mixed eq zero tiny dialworst dialmix max; do
   f=bench/$k-$SEED
   [ -f $f.in ] || python3 tests/gen.py $k $SEED > $f.in
   [ -f $f.ref ] || python3 tests/brute.py $f.in $f.ref
