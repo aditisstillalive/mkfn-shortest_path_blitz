@@ -35,13 +35,17 @@ class _Ctx:  # what _json.make_scanner reads; plain int/float select its C fast 
 
 
 def parse(data: bytes) -> list:
-    """All numbers of the input as ints, parsed by the C JSON scanner."""
+    """All numbers of the input as ints, parsed by the C JSON scanner.
+
+    The fast path needs single spaces/newlines between plain numbers; any
+    other layout (tabs, runs of blanks, CR, blank lines, leading zeros) makes
+    the scanner raise ValueError and we fall back to a whitespace split."""
     try:
         import _json
         scan = _json.make_scanner(_Ctx)
-    except (ImportError, AttributeError):
+        return scan("[" + data.rstrip().translate(SEP).decode("ascii") + "]", 0)[0]
+    except (ImportError, AttributeError, ValueError, StopIteration):
         return list(map(int, data.split()))
-    return scan("[" + data.rstrip().translate(SEP).decode("ascii") + "]", 0)[0]
 
 
 def heap_run(adj, dist, tset, remaining, h, one) -> None:
@@ -151,7 +155,8 @@ def solve(data: bytes) -> str:
         top = max(ws)
         if top > DIAL_MAX:
             from math import gcd
-            if top // gcd(*ws[:64]) <= DIAL_MAX:  # a sample's gcd >= the true gcd
+            sg = gcd(*ws[:64])  # a sample's gcd >= the true gcd; 0 if all zero
+            if not sg or top // sg <= DIAL_MAX:
                 g = gcd(*ws)
                 if top // g <= DIAL_MAX:
                     top //= g
