@@ -15,11 +15,15 @@ A make.fun code entry: exact shortest-path answers for Q queries on a sparse dir
 ## Approach
 
 `main.py` runs one Dijkstra per distinct source:
-- heapq with lazy deletion, using heap keys packed as `(dist << 15) | node`;
+- the input is parsed by the C JSON scanner (`_json`), about 20% faster than `split()` plus `int()`;
+- the C heap (`_heapq`) is used directly, with lazy deletion and heap keys packed as `(dist << 15) | node`. Importing `heapq.py` costs about 4 ms in the grader's image;
+- on the heap path, a node with exactly one in-edge is final as soon as its single parent is scanned. It is scanned at once from a stack and never enters the heap; this covers chains and fan-out leaves;
 - all edges are kept, parallel edges and self-loops included: the strict `nd < dist[v]` test makes them harmless, and deduplicating them cost more than it saved;
 - each search stops once all of that source's targets are settled;
 - with at most 8 sources, each search gets a fresh distance list. With more sources, one list is reused: only the nodes a search reached are reset, or the whole list is refilled when a search reached more than a third of the nodes.
 - when there are at most 8 sources and the largest weight divided by the weights' gcd is at most 255, Dial's bucket queue replaces the heap. If a search passes more than N empty buckets, the distances are sparse: its unsettled nodes move to the heap, and later sources use the heap from the start.
+
+With at most 8 sources, the answers are gathered by C-level `map` over the per-source distance lists. Unreachable answers are written as -1 by a text replace of the 19-digit infinity, which no real answer can contain because real answers have at most 17 digits.
 
 Q = 0 writes an empty file. With no arguments, every `/input/*.in` is answered to `/output/<id>.out`.
 
@@ -28,6 +32,7 @@ Local run: `python3 main.py <in-file> <out-file>`.
 ## Tests
 
 - `tests/check.sh [seed]` cross-checks against `tests/brute.py` on generated cases shaped like the hidden tests, plus Dial edge and worst cases.
+- `tests/fuzz.py [cases] [seed]` fuzzes the few-source paths on tiny graphs against a plain Dijkstra. The graphs include self-loops, parallel edges, weight 0, shuffled chains and gcd-scaled weights.
 - `tests/bench.py` reports CPU time per case. `tests/ab.py A.py B.py` compares two versions with their runs interleaved.
 
 MIT licensed.
